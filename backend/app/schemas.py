@@ -19,6 +19,7 @@ class ActionResult(BaseModel):
     ok: bool
     message: str
     entry: dict[str, Any] | None = None
+    code: str | None = None
 
 
 class EntryPayload(BaseModel):
@@ -29,3 +30,5 @@ class EntryPayload(BaseModel):
 class ActionPayload(BaseModel):
     action: str
     remark: str | None = None
+    # 结构化动作参数：操作人、接领组、来源巡护、初查内容、撤回理由与替代事件等。
+    data: dict[str, Any] = Field(default_factory=dict)

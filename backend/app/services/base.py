@@ -2,8 +2,13 @@
 from __future__ import annotations
 
 from typing import Any
+from contextvars import ContextVar
 
 from app.store import store
+
+# 动作执行上下文：路由把 ActionPayload.data（操作人、组、理由、来源等结构化参数）
+# 放入该 ContextVar，领域服务的 _run_action 无需改变既有签名即可读取。
+action_context: ContextVar[dict[str, Any]] = ContextVar("action_context", default={})
 
 
 class BaseModuleService:
@@ -69,6 +74,13 @@ class BaseModuleService:
         rows = store.rows(self.MODULE)
         entry = {"id": max((int(row.get("id", 0)) for row in rows), default=0) + 1}
         entry.update({field: values.get(field) for field in self.LIST_FIELDS})
+        # 保留工作流扩展字段（如 来源巡护id、签收单号、初查记录），
+        # 但受保护的状态字段仍由服务层统一写入。
+        for key, value in values.items():
+            if key in ("id", "status", "pending", "abnormal"):
+                continue
+            if key not in entry:
+                entry[key] = value
         entry["status"] = self.STATUS_ORDER[0]
         entry["pending"] = True
         entry["abnormal"] = False
@@ -98,9 +110,24 @@ class BaseModuleService:
                     errors.append(f"{field_name}「{value}」状态为「{current_status}」，需要状态为「{allowed}」")
         return errors
 
-    def run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
-        with store.edit(self.MODULE):
-            return self._run_action(entry_id, action)
+    def run_action(
+        self, entry_id: int, action: str, context: dict[str, Any] | None = None
+    ) -> tuple[dict[str, Any] | None, str]:
+        entry, message, _meta = self.run_action_ex(entry_id, action, context)
+        return entry, message
+
+    def run_action_ex(
+        self, entry_id: int, action: str, context: dict[str, Any] | None = None
+    ) -> tuple[dict[str, Any] | None, str, dict[str, Any]]:
+        """执行动作并附带结构化元信息（如业务错误码 code），供路由层透传。"""
+        meta: dict[str, Any] = {"code": None, "data": {}}
+        token = action_context.set({"data": context or {}, "meta": meta})
+        try:
+            with store.edit(self.MODULE):
+                entry, message = self._run_action(entry_id, action)
+            return entry, message, meta
+        finally:
+            action_context.reset(token)
 
     def _run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
         entry = store.find(self.MODULE, entry_id)

@@ -75,3 +75,22 @@ npm run dev
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 巡护—评估交接签收工作流
+
+在通用 18 模块之外，`/handover`（前端「交接签收台」，后端 `/api/handover/*`）实现了
+多起事件批量签收、评估来源整组签收与评估交接清单、两组对同一事件的签收请求冲突
+（队列先到先得、唯一资格）、现场初查绑定、巡护撤回并指定同类另一区段替代事件、
+替换现场通知返网送达、已撤回来源不得进入新报告签发、已签发报告保留原依据并生成
+负责人重新核对任务、以及两组交接与评估来源的完整追溯。
+
+接口契约、不变量与场景映射见 [HANDOVER.md](./HANDOVER.md)；
+端到端验收脚本（自动拉起临时后端，72 项断言）：
+
+```bash
+python3 -I scripts/accept_scenario.py
+```
+
+> 路由注册顺序要求：`app/routers/__init__.py` 中带固定前缀的 `handover`、`cross_module`
+> 必须先于通用 `resource` 注册，且资源详情路由使用 `/{module}/{entry_id:int}`，
+> 否则 `/api/handover/...`、`/api/cross/...` 会被 `/{module}/{entry_id}` 抢先匹配成 422。
